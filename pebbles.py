@@ -35,3 +35,8 @@ def main(path):
 
 if __name__ == "__main__":
     main(sys.argv[1] if len(sys.argv) > 1 else "pebbles.txt")
+
+
+def average_size(pebbles):
+    """Return the average pebble size in millimeters. Not wired up yet."""
+    return sum(size for _, size in pebbles) / len(pebbles)
