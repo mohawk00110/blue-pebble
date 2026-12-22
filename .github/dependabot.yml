@@ -1,0 +1,16 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  # Pinned Go tools module built by ci/install-gitleaks.sh. Every module there is
+  # listed as indirect, so "all" is needed for Dependabot to track them.
+  - package-ecosystem: gomod
+    directory: /ci/gotools
+    allow:
+      - dependency-type: all
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7

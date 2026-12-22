@@ -1,0 +1,193 @@
+name: Dependabot auto-merge (security fixes)
+
+# What this does
+# Dependabot opens a pull request when one of this repo's dependencies has a
+# known vulnerability. This workflow turns on GitHub auto-merge for that pull
+# request only when all of these are true:
+#   1. Dependabot opened it, from this repository, and every commit is
+#      Dependabot's own, signed by GitHub.
+#   2. Every bump in it is a patch or minor version (major versions wait for a person).
+#   3. The GitHub Advisory Database lists a critical or high severity advisory
+#      that affects the old version and no longer affects the new one.
+# It reads the update details from Dependabot's commit message itself, with no
+# third-party action.
+# GitHub then merges the pull request by itself once every required check on
+# main has passed. This workflow never merges anything directly: without
+# "Allow auto-merge" and required checks on main, GitHub refuses the request
+# and nothing merges.
+#
+# Turn it off: disable this workflow in the Actions tab, or delete this file.
+# A merged update can be undone with GitHub's Revert button on the pull request.
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+
+permissions: {}
+
+concurrency:
+  group: dependabot-auto-merge-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  auto-merge:
+    name: Dependabot auto-merge
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write       # needed for GitHub to merge once checks pass
+      pull-requests: write  # needed to turn on auto-merge and read the commits
+    steps:
+      # Our own few lines in place of a third-party action: read the update
+      # details from Dependabot's own commit message, after checking that every
+      # commit on the pull request is Dependabot's and signed by GitHub.
+      - name: Check for a critical or high advisory that this bump fixes
+        id: advisory
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        shell: python3 -I {0}
+        run: |
+          import json, os, re, urllib.parse, urllib.request
+
+          # Dependabot ecosystem names (from its branch name) -> GitHub Advisory Database ecosystems
+          MAP = {
+              "pip": "pip", "pip_compile": "pip", "pip-compile": "pip", "pipenv": "pip",
+              "poetry": "pip", "uv": "pip",
+              "npm": "npm", "npm_and_yarn": "npm", "yarn": "npm", "pnpm": "npm", "bun": "npm",
+              "github_actions": "actions", "github-actions": "actions",
+              "gomod": "go", "go_modules": "go",
+              "bundler": "rubygems", "cargo": "rust", "composer": "composer",
+              "maven": "maven", "gradle": "maven", "nuget": "nuget",
+              "pub": "pub", "swift": "swift", "hex": "erlang", "mix": "erlang",
+          }
+          SERIOUS = {"critical", "high"}
+          SAFE_TYPES = {"version-update:semver-patch", "version-update:semver-minor"}
+
+          def api(path):
+              req = urllib.request.Request(
+                  f"https://api.github.com/{path}",
+                  headers={"Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+                           "Accept": "application/vnd.github+json",
+                           "X-GitHub-Api-Version": "2022-11-28"})
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  return json.load(resp)
+
+          def advisories(ecosystem, name, version):
+              query = urllib.parse.urlencode({
+                  "ecosystem": ecosystem, "affects": f"{name}@{version}",
+                  "type": "reviewed", "per_page": "100",
+              })
+              return {a["ghsa_id"]: a["severity"] for a in api(f"advisories?{query}")
+                      if not a.get("withdrawn_at") and a.get("severity") in SERIOUS}
+
+          def parse_message(message):
+              """Return [{name, old, new, type}] from a Dependabot commit message, or []."""
+              # The update list is the last '---' block, which ends with '...'.
+              parts = re.split(r"(?m)^---$", message)
+              if len(parts) < 2 or "updated-dependencies:" not in parts[-1]:
+                  return []
+              block = parts[-1].split("\n...", 1)[0]
+              deps, cur = [], None
+              for line in block.splitlines():
+                  m = re.match(r"^- dependency-name: (\S+)\s*$", line)
+                  if m:
+                      cur = {"name": m.group(1).strip("'\"")}
+                      deps.append(cur)
+                      continue
+                  m = re.match(r"^  (dependency-version|update-type): (\S+)\s*$", line)
+                  if m and cur is not None:
+                      cur[m.group(1)] = m.group(2).strip("'\"")
+              # Old and new versions come from Dependabot's own summary lines.
+              head = parts[0]
+              moves = {}
+              for m in re.finditer(r"(?m)^Updates `([^`]+)` from (\S+) to (\S+?)\.?$", head):
+                  moves[m.group(1)] = (m.group(2), m.group(3))
+              m = re.search(r"(?m)^Bumps \[?([^\]\s]+)\]?(?:\([^)]*\))? from (\S+) to (\S+?)\.?$", head)
+              if m and len(deps) == 1:
+                  moves.setdefault(m.group(1), (m.group(2), m.group(3)))
+              out = []
+              for d in deps:
+                  old, new = moves.get(d["name"], (None, None))
+                  if new and d.get("dependency-version") and d["dependency-version"] != new:
+                      old = new = None  # the two parts of the message disagree
+                  out.append({"name": d["name"], "old": old, "new": new,
+                              "type": d.get("update-type", "")})
+              return out
+
+          def same_major(old, new):
+              a = re.match(r"v?(\d+)", old or "")
+              b = re.match(r"v?(\d+)", new or "")
+              return bool(a and b and a.group(1) == b.group(1))
+
+          fixed, notes, blockers = [], [], []
+          try:
+              commits = api(f"repos/{os.environ['REPO']}/pulls/{os.environ['PR_NUMBER']}/commits?per_page=100")
+          except Exception as exc:
+              commits = []
+              blockers.append(f"could not read the pull request's commits ({exc.__class__.__name__})")
+          ours = bool(commits) and all(
+              (c.get("author") or {}).get("login") == "dependabot[bot]"
+              and (c.get("commit", {}).get("verification") or {}).get("verified") is True
+              for c in commits)
+          if commits and not ours:
+              blockers.append("a commit is not Dependabot's own signed commit, so this is left for review")
+          raw = (os.environ.get("HEAD_REF", "").split("/") + ["", ""])[1].lower()
+          eco = MAP.get(raw)
+          deps = parse_message(commits[0]["commit"]["message"]) if ours else []
+          if ours and not deps:
+              blockers.append("could not read the update list from Dependabot's commit message")
+          for dep in deps:
+              name, old, new, kind = dep["name"], dep["old"], dep["new"], dep["type"]
+              old_v = str(old or "").removeprefix("v")
+              new_v = str(new or "").removeprefix("v")
+              if kind not in SAFE_TYPES or not same_major(old_v, new_v):
+                  blockers.append(f"{name}: {kind or 'unknown update type'}, left for review")
+                  continue
+              if not (old_v and new_v and eco):
+                  notes.append(f"{name}: not checked (ecosystem '{raw}' or versions unknown)")
+                  continue
+              try:
+                  before = advisories(eco, name, old_v)
+                  after = advisories(eco, name, new_v)
+              except Exception as exc:  # any lookup failure means no auto-merge
+                  notes.append(f"{name}: advisory lookup failed ({exc.__class__.__name__})")
+                  continue
+              hits = {g: s for g, s in before.items() if g not in after}
+              if hits:
+                  fixed += [f"{name} {old_v} -> {new_v}: {g} ({s})" for g, s in sorted(hits.items())]
+              else:
+                  notes.append(f"{name} {old_v} -> {new_v}: fixes no critical or high advisory")
+
+          # Any major or unreadable bump keeps the whole pull request for review.
+          decision = "true" if fixed and not blockers else "false"
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"fixes={decision}\n")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write("## Dependabot auto-merge\n\n")
+              summary.write("Auto-merge: **on**\n\n" if decision == "true" else "Auto-merge: **off** (left for review)\n\n")
+              for line in fixed + blockers + notes:
+                  summary.write(f"- {line}\n")
+          print("\n".join(fixed + blockers + notes) or "no dependencies listed")
+
+      # Not `gh pr merge --auto`: when nothing blocks the merge (no required checks
+      # on main), that command merges at once without waiting for CI. This mutation
+      # only queues GitHub auto-merge, and GitHub refuses it unless main has required
+      # checks still to pass, so this step fails instead of merging anything unchecked.
+      - name: Turn on auto-merge (merges only after required checks pass)
+        if: steps.advisory.outputs.fixes == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_ID: ${{ github.event.pull_request.node_id }}
+        run: |
+          gh api graphql -f id="$PR_ID" -f query='
+            mutation($id: ID!) {
+              enablePullRequestAutoMerge(input: {pullRequestId: $id, mergeMethod: SQUASH}) {
+                pullRequest { number }
+              }
+            }'
