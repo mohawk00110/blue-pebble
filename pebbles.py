@@ -29,7 +29,7 @@ def main(path):
     with open(path, encoding="utf-8") as handle:
         pebbles = read_pebbles(handle)
     print(f"{len(pebbles)} pebbles")
-    for color, count in sorted(count_colors(pebbles).items()):
+    for color, count in count_colors(pebbles).most_common():
         print(f"  {color}: {count}")
 
 

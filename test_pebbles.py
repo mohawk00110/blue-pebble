@@ -12,6 +12,10 @@ class PebbleTests(unittest.TestCase):
         pebbles = [("gray", 1), ("white", 2), ("gray", 3)]
         self.assertEqual(count_colors(pebbles), {"gray": 2, "white": 1})
 
+    def test_most_common_color_first(self):
+        pebbles = [("white", 1), ("gray", 2), ("gray", 3)]
+        self.assertEqual(count_colors(pebbles).most_common(1), [("gray", 2)])
+
 
 if __name__ == "__main__":
     unittest.main()
