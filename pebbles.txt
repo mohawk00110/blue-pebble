@@ -1,0 +1,9 @@
+# One pebble per line: color, size in millimeters
+gray, 12
+white, 8
+gray, 20
+brown, 15
+white, 6
+gray, 9
+black, 30
+brown, 11

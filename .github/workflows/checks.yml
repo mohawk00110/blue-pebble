@@ -17,6 +17,28 @@ jobs:
       - name: Say hello
         run: echo "Hello from blue-pebble."
 
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Python files compile
+        run: python3 -m py_compile pebbles.py test_pebbles.py
+      - name: No trailing spaces
+        run: "! git grep -n -I -E ' +$' -- . ':(exclude)LICENSE'"
+
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the tests
+        run: python3 -m unittest -v test_pebbles
+
   secrets-scan:
     runs-on: ubuntu-latest
     timeout-minutes: 15
