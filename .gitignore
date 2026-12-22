@@ -1,0 +1,13 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Editors and systems
+.DS_Store
+.vscode/
+.idea/
+
+# Local files that should never be committed
+.env
+*.local
