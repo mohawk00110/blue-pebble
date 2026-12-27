@@ -1,2 +1,6 @@
-# Every file is owned by the repository owner, so every change needs their review.
+# The repository owner reviews every change, except in the files at the end.
 * @mohawk00110
+# Dependabot changes only the files below, and the checks test every update. A line with
+# no owner asks nobody for a review.
+/.github/workflows/
+/ci/gotools/
