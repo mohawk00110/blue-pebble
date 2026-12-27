@@ -35,7 +35,7 @@ To see it as a stranger would, open a private browser window and go to the repos
 - **Where:** the Pull requests tab. Use the Open and Closed filters.
 - **What's here:** none yet. Open your first one by making a branch, changing a line in `notes.txt` and choosing **Compare & pull request**. Writing "Fixes #1" in the description closes issue #1 when it merges.
 - **A stranger sees:** every pull request, its comments, its changes and its branch name, forever. This is why branch names here are plain.
-- **What protects it:** a pull request must pass the checks before it can merge, and CODEOWNERS sends every change to the owner for review.
+- **What protects it:** a pull request must pass the checks before it can merge, and CODEOWNERS sends every change to the owner for review, except the files that Dependabot keeps up to date.
 - **Note:** GitHub doesn't let an author approve their own pull request or request changes on it, so your own reviews can only be comments. On a real project, a second person does that.
 
 ## 6. Actions: checks and their logs
@@ -50,7 +50,7 @@ To see it as a stranger would, open a private browser window and go to the repos
 | File | What it does |
 | --- | --- |
 | `SECURITY.md` | Tells people to report problems privately, not in a public issue. |
-| `.github/CODEOWNERS` | Makes the owner the reviewer for every change. |
+| `.github/CODEOWNERS` | Makes the owner the reviewer for every change, except the files that Dependabot updates. |
 | `.github/dependabot.yml` | Checks weekly for updates to the actions and tools used here. |
 | `.gitignore` | Keeps local files, like `.env`, from being committed by accident. |
 | `LICENSE` | Says how others may use the code (Apache-2.0). |
